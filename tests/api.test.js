@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createAppServer } from '../server.js';
 import { compileExpression } from '../public/js/mathParser.js';
+import { LocalBackend } from '../public/js/localBackend.js';
 
 async function startTempServer() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatnlg-test-'));
@@ -177,4 +178,48 @@ test('Chatting via @nlgbp.hu, team posting, teacher sheets & student viewing/clo
   } finally {
     await cleanup();
   }
+});
+
+test('LocalBackend supports static GitHub Pages mode without Node server', async () => {
+  const mem = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v))
+  };
+
+  const backend = new LocalBackend();
+  const boot = await backend.request('/api/bootstrap?userId=u-njanos');
+  assert.equal(boot.currentUser.email, 'n.janos24@nlgbp.hu');
+  assert.ok(boot.teams.length >= 6);
+
+  const chatRes = await backend.request('/api/chats/open', {
+    method: 'POST',
+    body: JSON.stringify({ userId: 'u-njanos', targetEmail: 'p.attila@nlgbp.hu' })
+  });
+  await backend.request('/api/chats/message', {
+    method: 'POST',
+    body: JSON.stringify({ chatId: chatRes.chat.id, senderId: 'u-njanos', text: 'Szia Tanár úr!' })
+  });
+
+  const saved = await backend.request('/api/sheets', {
+    method: 'POST',
+    body: JSON.stringify({
+      title: 'Kockás feladatsor',
+      kind: 'squared',
+      authorId: 'u-palfi',
+      pages: [{ id: 'p1', type: 'squared', name: 'Lap 1', strokes: [], notes: [] }]
+    })
+  });
+  const pub = await backend.request('/api/sheets/publish', {
+    method: 'POST',
+    body: JSON.stringify({ sheetId: saved.sheet.id, teamId: 't-matek', authorId: 'u-palfi' })
+  });
+  assert.equal(pub.post.sheetId, saved.sheet.id);
+
+  const clone = await backend.request('/api/sheets/clone', {
+    method: 'POST',
+    body: JSON.stringify({ sheetId: saved.sheet.id, userId: 'u-njanos' })
+  });
+  assert.equal(clone.sheet.authorId, 'u-njanos');
+  backend.close();
 });

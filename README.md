@@ -2,9 +2,15 @@
 
 # ChatNLG — Nagy László Gimnázium
 
-A local Microsoft Teams–inspired web platform built for **Nagy László Általános Iskola és Gimnázium (NLG)**.
+A local and web Microsoft Teams–inspired platform built for **Nagy László Általános Iskola és Gimnázium (NLG)**.
 
-## Run Locally
+## Open Online (GitHub Pages)
+
+- Live Web App: [https://denesjardany.github.io/chatnlg/](https://denesjardany.github.io/chatnlg/)
+
+In web mode, ChatNLG stores data in your browser (`localStorage`) and syncs across open tabs via `BroadcastChannel`.
+
+## Run Locally (with Node.js Server)
 
 ```bash
 npm start

@@ -1,4 +1,5 @@
 import { Studio } from './studio.js';
+import { LocalBackend } from './localBackend.js';
 
 const KIND_META = {
   whiteboard: { label: 'Whiteboard', icon: '🖍️', strip: 'strip-whiteboard' },
@@ -36,14 +37,44 @@ function toast(msg, isError = false) {
   setTimeout(() => el.remove(), 3500);
 }
 
+let backendMode = null; // 'server' | 'local'
+let localBackend = null;
+
+function ensureLocalBackend() {
+  if (!localBackend) {
+    localBackend = new LocalBackend(() => {
+      refreshData().catch(() => {});
+    });
+  }
+  return localBackend;
+}
+
 async function api(url, options = {}) {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options
-  });
-  const payload = await res.json();
-  if (!res.ok) throw new Error(payload.error || 'Request failed');
-  return payload;
+  if (backendMode === 'local') {
+    return ensureLocalBackend().request(url, options);
+  }
+  try {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new Error('STATIC_HOST');
+    }
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.error || 'Request failed');
+    backendMode = 'server';
+    return payload;
+  } catch (err) {
+    if (err.message === 'STATIC_HOST' || err.name === 'TypeError' || backendMode === null) {
+      backendMode = 'local';
+      const pill = document.getElementById('live-pill');
+      if (pill) pill.innerHTML = '<span class="live-dot"></span> Web Mode';
+      return ensureLocalBackend().request(url, options);
+    }
+    throw err;
+  }
 }
 
 function escapeHtml(str) {
@@ -1321,11 +1352,13 @@ document.getElementById('btn-fwd').addEventListener('click', () => {
   }
 });
 
-// Live SSE sync across browser tabs
-const evtSource = new EventSource('/api/events');
-evtSource.addEventListener('sync', () => {
-  refreshData().catch(() => {});
+// Boot & attach SSE only when served by Node backend
+refreshData().then(() => {
+  navigate('teams', { teamId: null });
+  if (backendMode === 'server') {
+    const evtSource = new EventSource('/api/events');
+    evtSource.addEventListener('sync', () => {
+      refreshData().catch(() => {});
+    });
+  }
 });
-
-// Boot
-refreshData().then(() => navigate('teams', { teamId: null }));
